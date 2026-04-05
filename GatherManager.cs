@@ -126,7 +126,7 @@ namespace Oxide.Plugins
 
             foreach (var excavator in UnityEngine.Object.FindObjectsOfType<ExcavatorArm>())
             {
-                if (ExcavatorResourceTickRate != DefaultMiningQuarryResourceTickRate)
+                if (ExcavatorResourceTickRate != DefaultExcavatorResourceTickRate)
                 {
                     excavator.CancelInvoke("ProcessResources");
                     excavator.InvokeRepeating("ProcessResources", ExcavatorResourceTickRate, ExcavatorResourceTickRate);
@@ -148,10 +148,10 @@ namespace Oxide.Plugins
         {
             foreach (var excavator in UnityEngine.Object.FindObjectsOfType<ExcavatorArm>())
             {
-                if (ExcavatorResourceTickRate != DefaultMiningQuarryResourceTickRate)
+                if (ExcavatorResourceTickRate != DefaultExcavatorResourceTickRate)
                 {
                     excavator.CancelInvoke("ProcessResources");
-                    excavator.InvokeRepeating("ProcessResources", DefaultMiningQuarryResourceTickRate, DefaultMiningQuarryResourceTickRate);
+                    excavator.InvokeRepeating("ProcessResources", DefaultExcavatorResourceTickRate, DefaultExcavatorResourceTickRate);
                 }
 
                 if (ExcavatorBeltSpeedMax != DefaultExcavatorBeltSpeedMax)
@@ -464,8 +464,8 @@ namespace Oxide.Plugins
             ExcavatorResourceTickRate = modifier;
             SetConfigValue("Options", "ExcavatorResourceTickRate", ExcavatorResourceTickRate);
             arg.ReplyWith(string.Format(ModifySpeed, modifier));
-            var excavators = UnityEngine.Object.FindObjectsOfType<MiningQuarry>();
-            foreach (var excavator in excavators.Where(excavator => excavator.IsOn()))
+            var excavators = UnityEngine.Object.FindObjectsOfType<ExcavatorArm>();
+            foreach (var excavator in excavators)
             {
                 excavator.CancelInvoke("ProcessResources");
                 excavator.InvokeRepeating("ProcessResources", ExcavatorResourceTickRate, ExcavatorResourceTickRate);
@@ -474,16 +474,17 @@ namespace Oxide.Plugins
 
         private void OnDispenserGather(ResourceDispenser dispenser, BaseEntity entity, Item item)
         {
-            if (!entity.ToPlayer())
+            if (entity == null || item == null || item.info == null || !entity.ToPlayer())
             {
                 return;
             }
 
+            var itemName = item.info.displayName.english;
             var gatherType = dispenser.gatherType.ToString("G");
-            var amount = item.amount;
+            var originalAmount = item.amount;
 
             float modifier;
-            if (GatherResourceModifiers.TryGetValue(item.info.displayName.english, out modifier))
+            if (GatherResourceModifiers.TryGetValue(itemName, out modifier))
             {
                 item.amount = (int)(item.amount * modifier);
             }
@@ -492,23 +493,30 @@ namespace Oxide.Plugins
                 item.amount = (int)(item.amount * modifier);
             }
 
-            if (!GatherResourceModifiers.ContainsKey(gatherType))
+            if (!GatherDispenserModifiers.ContainsKey(gatherType))
             {
                 return;
             }
 
             var dispenserModifier = GatherDispenserModifiers[gatherType];
-
-            try
+            if (dispenserModifier <= 0f || dispenser.containedItems == null)
             {
-                dispenser.containedItems.Single(x => x.itemid == item.info.itemid).amount += amount - item.amount / dispenserModifier;
-
-                if (dispenser.containedItems.Single(x => x.itemid == item.info.itemid).amount < 0)
-                {
-                    item.amount += (int)dispenser.containedItems.Single(x => x.itemid == item.info.itemid).amount;
-                }
+                return;
             }
-            catch { }
+
+            var containedItem = dispenser.containedItems.FirstOrDefault(x => x.itemid == item.info.itemid);
+            if (containedItem == null)
+            {
+                return;
+            }
+
+            containedItem.amount += originalAmount - item.amount / dispenserModifier;
+
+            if (containedItem.amount < 0)
+            {
+                item.amount += (int)containedItem.amount;
+                containedItem.amount = 0;
+            }
         }
 
         private void OnDispenserBonus(ResourceDispenser dispenser, BaseEntity entity, Item item)
